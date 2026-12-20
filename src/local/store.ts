@@ -18,13 +18,38 @@ let queue: Promise<unknown> = Promise.resolve();
 let channel: BroadcastChannel | null = null;
 const listeners = new Set<() => void>();
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+/**
+ * 資料庫版本：
+ *   1 → 主要資料（kv）
+ *   2 → 新增圖片區（images）。舊版使用者打開時會自動升級，原本的資料不受影響。
+ */
+const DB_VERSION = 2;
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+export function openDb(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+      if (!db.objectStoreNames.contains("images")) db.createObjectStore("images");
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      // 其他分頁要升級時，關閉這個連線讓它升級
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
   });
+  return dbPromise;
 }
 
 async function idbGet(): Promise<State | null> {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { StoredImage } from "@/components/ImageField";
 import { useTimers } from "@/components/timers/TimerProvider";
 import { ColumnTitle, Tabs } from "@/components/ui";
 import { UsageDialog } from "@/components/UsageDialog";
@@ -50,9 +51,16 @@ export function RecipeView({ data, options }: { data: Data; options: IngredientO
 
   return (
     <div>
-      <div className="card mb-4 lg:mb-6">
+      <div className="card mb-4 lg:mb-6 lg:flex lg:gap-6">
+        {recipe.imageUrl && (
+          <StoredImage refId={recipe.imageUrl} alt={recipe.name} className="mb-3 aspect-[4/3] w-full rounded-xl object-cover lg:mb-0 lg:w-72 lg:shrink-0" />
+        )}
+        <div className="min-w-0 flex-1">
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-stone-500">
           <span className="chip bg-stone-100 text-stone-700">{data.categoryName ?? "未分類"}</span>
+          {data.tags.map((t) => (
+            <span key={t} className="chip bg-brand-50 text-brand-700">#{t}</span>
+          ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="whitespace-nowrap text-sm font-medium">份量</span>
@@ -72,6 +80,7 @@ export function RecipeView({ data, options }: { data: Data; options: IngredientO
             <p className="mt-2 whitespace-pre-wrap text-stone-600">{recipe.note}</p>
           </details>
         )}
+        </div>
       </div>
 
       <Tabs
@@ -194,6 +203,11 @@ function Steps({ data }: { data: Data }) {
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 font-bold text-white">{s.stepNo}</span>
             <p className="flex-1 whitespace-pre-wrap pt-1 leading-relaxed">{s.content}</p>
           </div>
+          {s.imageUrl && (
+            <div className="mt-3 pl-11">
+              <StoredImage refId={s.imageUrl} alt={`步驟 ${s.stepNo}`} className="max-h-64 w-full rounded-xl object-cover" />
+            </div>
+          )}
           {s.timers.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2 pl-11">
               {s.timers.map((t) => {

@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { deleteRecipeAction, saveRecipeAction } from "@/local/actions";
+import { ImageField } from "@/components/ImageField";
 import { IngredientPicker } from "@/components/IngredientPicker";
+import { TagInput } from "@/components/TagInput";
 import { QuickIngredientDialog, type CategoryOption } from "@/components/QuickIngredientDialog";
 import { useToast } from "@/components/Toast";
 import { ErrorText, NumberInput } from "@/components/ui";
@@ -12,7 +14,7 @@ import { recipeHref } from "@/local/routes";
 
 type IngRow = { key: string; ingredientId: number | null; quantity: number | null; unitConversionId: number | null; displayText: string; prepNote: string };
 type TimerRow = { key: string; label: string; temperature: number | null; minutes: number | null; seconds: number | null };
-type StepRow = { key: string; content: string; timers: TimerRow[] };
+type StepRow = { key: string; content: string; imageUrl: string | null; timers: TimerRow[] };
 
 export type RecipeFormInitial = {
   id: number;
@@ -20,8 +22,10 @@ export type RecipeFormInitial = {
   servings: number;
   categoryId: number | null;
   note: string | null;
+  imageUrl: string | null;
+  tags: string[];
   ingredients: Omit<IngRow, "key">[];
-  steps: { content: string; timers: { label: string; temperature: number | null; durationSeconds: number }[] }[];
+  steps: { content: string; imageUrl: string | null; timers: { label: string; temperature: number | null; durationSeconds: number }[] }[];
 };
 
 let seq = 0;
@@ -40,11 +44,13 @@ export function RecipeForm({
   ingredientOptions,
   recipeCategories,
   ingredientCategories,
+  tagSuggestions = [],
 }: {
   initial?: RecipeFormInitial;
   ingredientOptions: IngredientOption[];
   recipeCategories: { id: number; name: string }[];
   ingredientCategories: CategoryOption[];
+  tagSuggestions?: string[];
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -54,6 +60,8 @@ export function RecipeForm({
   const [categoryId, setCategoryId] = useState<string>(initial?.categoryId ? String(initial.categoryId) : "");
   const [newCategory, setNewCategory] = useState("");
   const [note, setNote] = useState(initial?.note ?? "");
+  const [imageUrl, setImageUrl] = useState<string | null>(initial?.imageUrl ?? null);
+  const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
   const [ings, setIngs] = useState<IngRow[]>(
     initial?.ingredients.map((i) => ({ ...i, key: k() })) ?? [{ key: k(), ingredientId: null, quantity: null, unitConversionId: null, displayText: "", prepNote: "" }],
   );
@@ -61,8 +69,9 @@ export function RecipeForm({
     initial?.steps.map((s) => ({
       key: k(),
       content: s.content,
+      imageUrl: s.imageUrl,
       timers: s.timers.map((t) => ({ key: k(), label: t.label, temperature: t.temperature, minutes: Math.floor(t.durationSeconds / 60), seconds: t.durationSeconds % 60 })),
-    })) ?? [{ key: k(), content: "", timers: [] }],
+    })) ?? [{ key: k(), content: "", imageUrl: null, timers: [] }],
   );
   const [creating, setCreating] = useState<{ rowKey: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +90,8 @@ export function RecipeForm({
       categoryId: categoryId && categoryId !== "__new" ? Number(categoryId) : null,
       newCategoryName: categoryId === "__new" ? newCategory.trim() || null : null,
       note: note.trim() || null,
+      imageUrl,
+      tags,
       ingredients: ings
         .filter((r) => r.ingredientId)
         .map((r) => ({
@@ -94,6 +105,7 @@ export function RecipeForm({
         .filter((s) => s.content.trim())
         .map((s) => ({
           content: s.content,
+          imageUrl: s.imageUrl,
           timers: s.timers.map((t) => ({ label: t.label, temperature: t.temperature, durationSeconds: (t.minutes ?? 0) * 60 + (t.seconds ?? 0) })),
         })),
     };
@@ -144,6 +156,14 @@ export function RecipeForm({
           </div>
         </div>
         {categoryId === "__new" && <input className="input" value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="新分類名稱" autoFocus />}
+        <div>
+          <span className="label">標籤</span>
+          <TagInput value={tags} onChange={setTags} suggestions={tagSuggestions} />
+        </div>
+        <div>
+          <span className="label">料理圖片</span>
+          <ImageField value={imageUrl} onChange={setImageUrl} label="加入料理圖片" />
+        </div>
         <div>
           <label className="label">備註</label>
           <textarea className="input min-h-[80px]" value={note} onChange={(e) => setNote(e.target.value)} placeholder="料理心得、食材替代方式…" />
@@ -215,6 +235,9 @@ export function RecipeForm({
                 <button className="btn-ghost btn-sm text-red-600" aria-label="刪除步驟" onClick={() => setSteps((a) => a.filter((x) => x.key !== s.key))}>✕</button>
               </div>
               <textarea className="input min-h-[72px]" value={s.content} onChange={(e) => setStep(s.key, { content: e.target.value })} placeholder="步驟說明" />
+              <div className="mt-2">
+                <ImageField compact value={s.imageUrl} onChange={(v) => setStep(s.key, { imageUrl: v })} label="步驟圖片" />
+              </div>
               {s.timers.map((t) => (
                 <div key={t.key} className="mt-2 rounded-lg bg-orange-50 p-2">
                   <div className="mb-2 flex items-center gap-2">
@@ -238,7 +261,7 @@ export function RecipeForm({
             </li>
           ))}
         </ol>
-        <button className="btn-secondary btn-sm mt-3" onClick={() => setSteps((a) => [...a, { key: k(), content: "", timers: [] }])}>
+        <button className="btn-secondary btn-sm mt-3" onClick={() => setSteps((a) => [...a, { key: k(), content: "", imageUrl: null, timers: [] }])}>
           ＋ 加入步驟
         </button>
       </section>

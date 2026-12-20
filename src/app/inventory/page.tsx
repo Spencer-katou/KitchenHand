@@ -27,7 +27,16 @@ export default function InventoryPage() {
 
   return (
     <>
-      <PageHeader title="食材庫存" action={<Link href="/inventory/new" className="btn-primary btn-sm">＋ 新增食材</Link>} />
+      <PageHeader
+        title="食材庫存"
+        action={
+          <div className="flex gap-2">
+            <Link href="/inventory/transactions" className="btn-secondary btn-sm">異動紀錄</Link>
+            <Link href="/categories" className="btn-secondary btn-sm hidden sm:inline-flex">管理分類</Link>
+            <Link href="/inventory/new" className="btn-primary btn-sm">＋ 新增食材</Link>
+          </div>
+        }
+      />
       <div className="mb-3 flex gap-2 lg:max-w-2xl">
         <input value={q} onChange={(e) => setQ(e.target.value)} className="input flex-1" placeholder="搜尋食材名稱" aria-label="搜尋食材名稱" />
         <select value={c} onChange={(e) => setC(e.target.value)} className="input w-28" aria-label="分類">

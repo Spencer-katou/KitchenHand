@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/Toast";
-import { ErrorText, PageHeader } from "@/components/ui";
+import { ErrorText, NumberInput, PageHeader } from "@/components/ui";
+import { updateSettingsAction } from "@/local/actions";
+import { cleanupImages, exportImages, imageStats, replaceImages } from "@/local/images";
 import { today } from "@/lib/dates";
 import { loadDemoInto } from "@/local/demo";
 import { isPersistent, mutate, replaceAll } from "@/local/store";
@@ -26,8 +28,15 @@ export default function SettingsPage() {
   const [lastExport, setLastExport] = useState<string | null>(null);
   const [usage, setUsage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingImport, setPendingImport] = useState<State | null>(null);
+  const [pendingImport, setPendingImport] = useState<(State & { images?: Record<string, string> }) | null>(null);
+  const [days, setDays] = useState<number | null>(s.settings.expiryWarningDays);
+  const [images, setImages] = useState<{ count: number; bytes: number } | null>(null);
+  const [busy, setBusy] = useState(false);
   const empty = s.ingredients.length === 0 && s.recipes.length === 0;
+
+  useEffect(() => {
+    imageStats().then(setImages).catch(() => {});
+  }, [s.savedAt]);
 
   useEffect(() => {
     setLastExport(readLastExport());
@@ -37,8 +46,23 @@ export default function SettingsPage() {
       .catch(() => {});
   }, [s.savedAt]);
 
-  const exportData = () => {
-    const blob = new Blob([JSON.stringify(s, null, 2)], { type: "application/json" });
+  const saveDays = async () => {
+    if (days === null) return;
+    const r = await updateSettingsAction(days);
+    if (!r.ok) return toast(r.error, "error");
+    toast(`已設定：剩 ${days} 天內算「即將到期」`);
+  };
+
+  const exportData = async () => {
+    setBusy(true);
+    let imgs: Record<string, string> = {};
+    try {
+      imgs = await exportImages(s);
+    } catch {
+      toast("部分圖片無法匯出", "error");
+    }
+    setBusy(false);
+    const blob = new Blob([JSON.stringify({ ...s, images: imgs }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -71,14 +95,20 @@ export default function SettingsPage() {
 
   const confirmImport = async () => {
     if (!pendingImport) return;
-    await replaceAll(pendingImport);
+    const { images: imgs, ...data } = pendingImport;
+    await replaceAll(data as State);
+    await replaceImages(imgs);
+    setImages(await imageStats());
     setPendingImport(null);
     toast("已從備份還原");
   };
 
   const clearAll = async () => {
     if (!confirm("確定要清除所有食譜、食材、庫存與購物清單嗎？\n\n建議先匯出備份。這個動作無法復原。")) return;
-    await replaceAll(initialState());
+    const fresh = initialState();
+    await replaceAll(fresh);
+    await cleanupImages(fresh, { all: true });
+    setImages(await imageStats());
     toast("已清除所有資料");
   };
 
@@ -101,7 +131,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="資料與備份" />
+      <PageHeader title="設定與備份" />
       <div className="space-y-4 lg:grid lg:max-w-4xl lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
         <section className="card space-y-3 lg:col-span-2">
           <h2 className="font-bold">資料存放在哪裡？</h2>
@@ -121,14 +151,31 @@ export default function SettingsPage() {
           <p className="text-xs text-stone-500">
             最後修改：{fmt(s.savedAt)}
             {usage && ` · 已使用空間約 ${usage}`}
+            {images && images.count > 0 && ` · 圖片 ${images.count} 張（約 ${(images.bytes / 1024 / 1024).toFixed(1)} MB）`}
           </p>
+        </section>
+
+        <section className="card space-y-3 lg:col-span-2">
+          <h2 className="font-bold">提醒設定</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="label" htmlFor="warn-days">「即將到期」的天數</label>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-stone-600">剩</span>
+                <NumberInput value={days} onChange={setDays} className="w-24 text-center" min={1} step="1" ariaLabel="即將到期天數" />
+                <span className="text-sm text-stone-600">天內（1–30）</span>
+              </div>
+            </div>
+            <button className="btn-primary" disabled={days === null || days === s.settings.expiryWarningDays} onClick={saveDays}>儲存</button>
+          </div>
+          <p className="text-xs text-stone-500">首頁和保存期限頁的「即將到期」會依這個天數計算，目前是 {s.settings.expiryWarningDays} 天。</p>
         </section>
 
         <section className="card space-y-3">
           <h2 className="font-bold">匯出備份</h2>
-          <p className="text-sm text-stone-600">下載一個 .json 檔，包含所有資料。</p>
+          <p className="text-sm text-stone-600">下載一個 .json 檔，包含所有資料與圖片。</p>
           <p className={`text-sm ${lastExport ? "text-stone-500" : "font-semibold text-orange-700"}`}>上次匯出：{fmt(lastExport)}</p>
-          <button className="btn-primary w-full" onClick={exportData}>💾 匯出備份檔</button>
+          <button className="btn-primary w-full" onClick={exportData} disabled={busy}>{busy ? "準備中…" : "💾 匯出備份檔"}</button>
         </section>
 
         <section className="card space-y-3">
@@ -139,7 +186,8 @@ export default function SettingsPage() {
           {pendingImport && (
             <div className="rounded-xl bg-amber-50 p-3 text-sm">
               <p className="mb-2">
-                備份內容：食譜 {pendingImport.recipes.length} 道、食材 {pendingImport.ingredients.length} 種，存檔時間 {fmt(pendingImport.savedAt)}。
+                備份內容：食譜 {pendingImport.recipes.length} 道、食材 {pendingImport.ingredients.length} 種
+                {pendingImport.images ? `、圖片 ${Object.keys(pendingImport.images).length} 張` : ""}，存檔時間 {fmt(pendingImport.savedAt)}。
                 確定要用它取代目前的資料嗎？
               </p>
               <div className="flex gap-2">

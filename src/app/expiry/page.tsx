@@ -87,7 +87,7 @@ function BatchList({ rows, tone, today }: { rows: Row[]; tone: Tab; today: strin
                 {formatDate(r.expiryDate)}（{expiryLabel(r.expiryDate, today)}）
               </div>
             </div>
-            <BatchActions batchId={r.batchId} name={r.name} remaining={r.remaining} unit={r.baseUnit} trackingMode={r.trackingMode} />
+            <BatchActions batchId={r.batchId} name={r.name} remaining={r.remaining} unit={r.baseUnit} trackingMode={r.trackingMode} expiryDate={r.expiryDate} />
           </div>
         </li>
       ))}

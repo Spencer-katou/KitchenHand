@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { NotFoundBox, PageHeader } from "@/components/ui";
-import { getRecipeForEdit, listIngredientCategories, listIngredientOptions, listRecipeCategories } from "@/local/queries";
+import { getRecipeForEdit, listIngredientCategories, listIngredientOptions, listRecipeCategories, listTags } from "@/local/queries";
 import { recipeHref } from "@/local/routes";
 import { useStore } from "@/local/useStore";
 import { RecipeForm } from "../RecipeForm";
@@ -23,6 +23,8 @@ export default function EditRecipePage() {
           servings: data.recipe.servings,
           categoryId: data.recipe.categoryId,
           note: data.recipe.note,
+          imageUrl: data.recipe.imageUrl,
+          tags: data.tags,
           ingredients: data.ingredients.map((i) => ({
             ingredientId: i.ingredientId,
             quantity: i.quantity,
@@ -32,12 +34,14 @@ export default function EditRecipePage() {
           })),
           steps: data.steps.map((st) => ({
             content: st.content,
+            imageUrl: st.imageUrl,
             timers: st.timers.map((t) => ({ label: t.label, temperature: t.temperature, durationSeconds: t.durationSeconds })),
           })),
         }}
         ingredientOptions={listIngredientOptions(s)}
         recipeCategories={listRecipeCategories(s)}
         ingredientCategories={listIngredientCategories(s)}
+        tagSuggestions={listTags(s).map((t) => t.name)}
       />
     </>
   );

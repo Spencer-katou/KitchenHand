@@ -108,7 +108,7 @@ export default function HomePage() {
           <Link href="/settings" className="card flex items-center gap-3 text-sm hover:border-brand-500 lg:hidden">
             <span aria-hidden className="text-xl">💾</span>
             <span className="flex-1">
-              <span className="block font-semibold">資料與備份</span>
+              <span className="block font-semibold">設定與備份</span>
               <span className="text-stone-500">資料存在這個瀏覽器，記得定期匯出備份</span>
             </span>
             <span className="text-stone-400">›</span>

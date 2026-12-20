@@ -1,7 +1,7 @@
 "use client";
 
 import { PageHeader } from "@/components/ui";
-import { listIngredientCategories, listIngredientOptions, listRecipeCategories } from "@/local/queries";
+import { listIngredientCategories, listIngredientOptions, listRecipeCategories, listTags } from "@/local/queries";
 import { useStore } from "@/local/useStore";
 import { RecipeForm } from "../RecipeForm";
 
@@ -13,7 +13,7 @@ export default function NewRecipePage() {
   return (
     <>
       <PageHeader title="新增食譜" back="/recipes" />
-      <RecipeForm ingredientOptions={options} recipeCategories={rc} ingredientCategories={ic} />
+      <RecipeForm ingredientOptions={options} recipeCategories={rc} ingredientCategories={ic} tagSuggestions={listTags(s).map((t) => t.name)} />
     </>
   );
 }

@@ -8,13 +8,18 @@ import { round3 } from "@/lib/num";
 import {
   addShoppingItem,
   addStock,
+  adjustStock,
   completePurchase,
   consumeFromBatch,
   createIngredientRecord,
+  deleteIngredient,
   discardBatch,
   loadIngredient,
   recordUsage,
+  updateBatchExpiry,
 } from "./engine";
+import { cleanupImages } from "./images";
+import * as M from "./manage";
 import { getState, mutate } from "./store";
 import { nextId, type State } from "./types";
 
@@ -253,8 +258,12 @@ export async function uncheckShoppingItemsAction(ids: number[]) {
 
 // ───────────── 食譜 ─────────────
 
+const imageRef = z.string().regex(/^idb:[0-9a-f-]{36}$/).nullable().optional();
+
 const recipeSchema = z.object({
   name: z.string().trim().min(1, "請輸入料理名稱").max(100),
+  imageUrl: imageRef,
+  tags: z.array(z.string().trim().min(1).max(30, "標籤最多 30 個字")).max(20, "標籤最多 20 個").optional(),
   servings: z.number().finite().positive("份量必須大於 0").max(9999),
   categoryId: z.number().int().nullable(),
   newCategoryName: z.string().trim().max(50).nullable().optional(),
@@ -271,6 +280,7 @@ const recipeSchema = z.object({
   steps: z.array(
     z.object({
       content: z.string().trim().min(1, "步驟內容不可空白"),
+      imageUrl: imageRef,
       timers: z.array(
         z.object({
           label: z.string().trim().min(1, "請輸入計時器名稱").max(50),
@@ -309,7 +319,7 @@ export async function saveRecipeAction(recipeId: number | null, input: unknown) 
       }
 
       let rid: number;
-      const base = { name: d.name, servings: d.servings, categoryId, note: d.note || null };
+      const base = { name: d.name, servings: d.servings, categoryId, note: d.note || null, imageUrl: d.imageUrl ?? null };
       if (recipeId) {
         const cur = s.recipes.find((r) => r.id === recipeId);
         if (!cur) throw new AppError("NOT_FOUND", "找不到這道食譜");
@@ -318,7 +328,7 @@ export async function saveRecipeAction(recipeId: number | null, input: unknown) 
         rid = recipeId;
       } else {
         rid = nextId(s, "recipes");
-        s.recipes.push({ id: rid, imageUrl: null, createdAt: now(), updatedAt: now(), ...base });
+        s.recipes.push({ id: rid, createdAt: now(), updatedAt: now(), ...base });
       }
       d.ingredients.forEach((ri, i) => {
         const ing = s.ingredients.find((x) => x.id === ri.ingredientId)!;
@@ -336,12 +346,22 @@ export async function saveRecipeAction(recipeId: number | null, input: unknown) 
       });
       d.steps.forEach((st, i) => {
         const stepId = nextId(s, "recipeSteps");
-        s.recipeSteps.push({ id: stepId, recipeId: rid, stepNo: i + 1, content: st.content, imageUrl: null });
+        s.recipeSteps.push({ id: stepId, recipeId: rid, stepNo: i + 1, content: st.content, imageUrl: st.imageUrl ?? null });
         st.timers.forEach((t, j) => s.stepTimers.push({ id: nextId(s, "stepTimers"), stepId, ...t, sortOrder: j }));
       });
+      M.setRecipeTags(s, rid, d.tags ?? []);
       return { id: rid };
+    }).then(async (r) => {
+      afterImagesChanged();
+      return r;
     });
   });
+}
+
+/** 圖片可能被換掉或刪除：在背景清掉沒用到的舊圖片 */
+function afterImagesChanged() {
+  const st = getState();
+  if (st) void cleanupImages(st).catch(() => {});
 }
 
 function removeRecipeChildren(s: State, recipeId: number) {
@@ -362,6 +382,73 @@ export async function deleteRecipeAction(recipeId: number) {
       for (const t of s.transactions) if (t.sourceRecipeId === recipeId) t.sourceRecipeId = null;
       for (const x of s.shoppingItems) if (x.sourceRecipeId === recipeId) x.sourceRecipeId = null;
       return { id: recipeId };
+    }).then((r) => {
+      afterImagesChanged();
+      return r;
     }),
   );
 }
+
+// ───────────── 第二階段：庫存管理 ─────────────
+
+export async function adjustStockAction(input: unknown) {
+  return runAction(async () => {
+    const d = parse(
+      z.object({
+        operationGroup: uuid,
+        ingredientId: z.number().int(),
+        targetQuantity: z.number().finite().min(0),
+        unitConversionId: z.number().int().nullable().optional(),
+        note: z.string().trim().min(1, "請填寫調整原因").max(200),
+        expiryDate: dateStr.nullable().optional(),
+      }),
+      input,
+    );
+    return mutate((s) => {
+      const ratio = d.unitConversionId ? (s.unitConversions.find((c) => c.id === d.unitConversionId && c.ingredientId === d.ingredientId)?.ratioToBase ?? 1) : 1;
+      return adjustStock(s, { ...d, targetQuantity: round3(d.targetQuantity * ratio) });
+    });
+  });
+}
+
+export async function deleteIngredientAction(input: unknown) {
+  return runAction(async () => {
+    const d = parse(z.object({ operationGroup: uuid, ingredientId: z.number().int() }), input);
+    return mutate((s) => deleteIngredient(s, d));
+  });
+}
+
+export async function updateBatchExpiryAction(input: unknown) {
+  return runAction(async () => {
+    const d = parse(z.object({ operationGroup: uuid, batchId: z.number().int(), expiryDate: dateStr.nullable() }), input);
+    return mutate((s) => updateBatchExpiry(s, d));
+  });
+}
+
+// ───────────── 第二階段：分類、標籤、設定 ─────────────
+
+type Kind = "recipe" | "ingredient";
+const nameSchema = z.string().max(100);
+
+export const addCategoryAction = (kind: Kind, name: string) =>
+  runAction(() => mutate((s) => (kind === "recipe" ? M.addRecipeCategory(s, parse(nameSchema, name)) : M.addIngredientCategory(s, parse(nameSchema, name)))));
+
+export const renameCategoryAction = (kind: Kind, id: number, name: string) =>
+  runAction(() =>
+    mutate((s) => (kind === "recipe" ? M.renameRecipeCategory(s, id, parse(nameSchema, name)) : M.renameIngredientCategory(s, id, parse(nameSchema, name)))),
+  );
+
+export const deleteCategoryAction = (kind: Kind, id: number) =>
+  runAction(() =>
+    mutate((s) => (kind === "recipe" ? { ...M.deleteRecipeCategory(s, id), fallbackName: "未分類" } : M.deleteIngredientCategory(s, id))),
+  );
+
+export const moveCategoryAction = (kind: Kind, id: number, dir: -1 | 1) =>
+  runAction(() => mutate((s) => (kind === "recipe" ? M.moveRecipeCategory(s, id, dir) : M.moveIngredientCategory(s, id, dir)) ?? { id }));
+
+export const renameTagAction = (id: number, name: string) => runAction(() => mutate((s) => M.renameTag(s, id, parse(nameSchema, name))));
+
+export const deleteTagAction = (id: number) => runAction(() => mutate((s) => M.deleteTag(s, id)));
+
+export const updateSettingsAction = (expiryWarningDays: number) =>
+  runAction(() => mutate((s) => M.updateSettings(s, { expiryWarningDays })));

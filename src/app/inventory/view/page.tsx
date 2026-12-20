@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AddBatchButton, AddToShoppingButton, BatchActions } from "@/components/BatchActions";
+import { AdjustStockButton, DeleteIngredientButton } from "@/components/InventoryManage";
 import { RecordUsageButton } from "@/components/RecordUsageButton";
 import { NotFoundBox, PageHeader } from "@/components/ui";
 import { expiryLabel, formatDate } from "@/lib/dates";
@@ -36,7 +37,16 @@ export default function IngredientDetailPage() {
 
   return (
     <>
-      <PageHeader title={ing.name} back="/inventory" action={<Link href={ingredientEditHref(ing.id)} className="btn-secondary btn-sm">編輯</Link>} />
+      <PageHeader
+        title={ing.name}
+        back="/inventory"
+        action={
+          <div className="flex gap-1">
+            <DeleteIngredientButton ingredientId={ing.id} name={ing.name} hasStock={d.batches.some((b) => b.status === "active")} />
+            <Link href={ingredientEditHref(ing.id)} className="btn-secondary btn-sm">編輯</Link>
+          </div>
+        }
+      />
 
       <div className="lg:grid lg:grid-cols-5 lg:items-start lg:gap-6">
       <div className="lg:col-span-3">
@@ -67,7 +77,8 @@ export default function IngredientDetailPage() {
         <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-3">
           <RecordUsageButton options={options} presetIngredientId={ing.id}>{isQty ? "記錄使用" : "標記用完"}</RecordUsageButton>
           <AddBatchButton option={option} today={d.today} />
-          <div className="col-span-2 lg:col-span-1">
+          {isQty && <AdjustStockButton ingredientId={ing.id} name={ing.name} unit={ing.baseUnit ?? ""} available={stock.available} />}
+          <div className={isQty ? "" : "col-span-2 lg:col-span-1"}>
             <AddToShoppingButton
               className="btn-secondary w-full"
               inList={d.inShoppingList}
@@ -97,7 +108,7 @@ export default function IngredientDetailPage() {
                         期限 {b.expiryDate ? `${formatDate(b.expiryDate)}（${expiryLabel(b.expiryDate, d.today)}）` : "未設定"}
                       </div>
                     </div>
-                    <BatchActions batchId={b.id} name={ing.name} remaining={b.remainingQuantity} unit={ing.baseUnit} trackingMode={ing.trackingMode} allowUse={expired} />
+                    <BatchActions batchId={b.id} name={ing.name} remaining={b.remainingQuantity} unit={ing.baseUnit} trackingMode={ing.trackingMode} allowUse={expired} expiryDate={b.expiryDate} />
                   </div>
                 </li>
               );
@@ -123,7 +134,10 @@ export default function IngredientDetailPage() {
       </div>
       <div className="lg:col-span-2">
       <section className="mb-4">
-        <h2 className="mb-1.5 px-1 text-sm font-semibold text-stone-500">最近異動</h2>
+        <div className="mb-1.5 flex items-center justify-between px-1">
+          <h2 className="text-sm font-semibold text-stone-500">最近異動</h2>
+          <Link href={`/inventory/transactions?ingredient=${ing.id}`} className="text-sm text-brand-600 hover:underline">查看全部 ›</Link>
+        </div>
         <ul className="card divide-y divide-stone-100 p-0 text-sm">
           {d.transactions.map((t) => (
             <li key={t.id} className="flex items-center gap-2 px-4 py-2.5">

@@ -39,14 +39,21 @@ export function Sidebar() {
           })}
         </ul>
       </nav>
-      <div className="px-3 pb-3">
-        <Link
-          href="/settings"
-          aria-current={isActive(path, "/settings") ? "page" : undefined}
-          className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive(path, "/settings") ? "bg-brand-50 text-brand-700" : "text-stone-500 hover:bg-stone-100"}`}
-        >
-          <span aria-hidden>💾</span>資料與備份
-        </Link>
+      <div className="space-y-1 px-3 pb-3">
+        {[
+          { href: "/categories", icon: "🏷️", label: "分類與標籤" },
+          { href: "/settings", icon: "⚙️", label: "設定與備份" },
+        ].map((it) => (
+          <Link
+            key={it.href}
+            href={it.href}
+            aria-current={isActive(path, it.href) ? "page" : undefined}
+            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive(path, it.href) ? "bg-brand-50 text-brand-700" : "text-stone-500 hover:bg-stone-100"}`}
+          >
+            <span aria-hidden>{it.icon}</span>
+            {it.label}
+          </Link>
+        ))}
       </div>
       <div className="space-y-2 border-t border-stone-200 p-4">
         <Link href="/recipes/new" className="btn-primary w-full">＋ 新增食譜</Link>

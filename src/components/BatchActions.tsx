@@ -4,7 +4,7 @@ import { uuid } from "@/lib/uuid";
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { addStockAction, consumeFromBatchAction, discardBatchAction } from "@/local/actions";
+import { addStockAction, consumeFromBatchAction, discardBatchAction, updateBatchExpiryAction } from "@/local/actions";
 import { formatQty } from "@/lib/num";
 import type { IngredientOption } from "@/local/queries";
 import { useToast } from "./Toast";
@@ -19,12 +19,15 @@ export function BatchActions({
   unit,
   trackingMode,
   allowUse = true,
+  expiryDate,
 }: {
   batchId: number;
   name: string;
   remaining: number | null;
   unit: string | null;
   trackingMode: "quantity" | "presence";
+  /** 目前的保存期限；有傳入才顯示「修改期限」 */
+  expiryDate?: string | null;
   /** 是否顯示「只扣這一批」；一般批次請用自動先到期先扣 */
   allowUse?: boolean;
 }) {
@@ -37,6 +40,20 @@ export function BatchActions({
   const [busy, setBusy] = useState(false);
   const opUse = useMemo(() => uuid(), []);
   const opDiscard = useMemo(() => uuid(), []);
+  const [expOpen, setExpOpen] = useState(false);
+  const [newExpiry, setNewExpiry] = useState(expiryDate ?? "");
+  const [opExpiry, setOpExpiry] = useState(() => uuid());
+
+  const doExpiry = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await updateBatchExpiryAction({ operationGroup: opExpiry, batchId, expiryDate: newExpiry || null });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    toast(newExpiry ? `已將保存期限改為 ${newExpiry.replaceAll("-", "/")}` : "已移除保存期限");
+    setExpOpen(false);
+    setOpExpiry(uuid());
+  };
 
   const doUse = async () => {
     setBusy(true);
@@ -57,7 +74,19 @@ export function BatchActions({
   };
 
   return (
-    <div className="flex gap-1.5">
+    <div className="flex flex-wrap gap-1.5">
+      {expiryDate !== undefined && (
+        <button
+          className="btn-secondary btn-sm"
+          onClick={() => {
+            setNewExpiry(expiryDate ?? "");
+            setError(null);
+            setExpOpen(true);
+          }}
+        >
+          修改期限
+        </button>
+      )}
       {trackingMode === "quantity" && allowUse && (
         <button className="btn-secondary btn-sm" onClick={() => setUseOpen(true)}>記錄使用</button>
       )}
@@ -77,6 +106,26 @@ export function BatchActions({
         <p className="mb-3 text-sm text-stone-500">只會扣除這一個批次（剩 {formatQty(remaining)} {unit}）。</p>
         <label className="label">使用數量（{unit}）</label>
         <NumberInput value={qty} onChange={setQty} />
+        <div className="mt-3"><ErrorText>{error}</ErrorText></div>
+      </Modal>
+
+      <Modal
+        open={expOpen}
+        onClose={() => setExpOpen(false)}
+        title={`修改 ${name} 的保存期限`}
+        footer={
+          <>
+            <button className="btn-secondary flex-1" onClick={() => setExpOpen(false)}>取消</button>
+            <button className="btn-primary flex-1" disabled={busy || (newExpiry || null) === (expiryDate ?? null)} onClick={doExpiry}>儲存</button>
+          </>
+        }
+      >
+        <p className="mb-3 text-sm text-stone-500">例如放進冷凍後延長期限。修改會記錄在異動紀錄中。</p>
+        <label className="label" htmlFor={`exp-${batchId}`}>新的保存期限</label>
+        <div className="flex gap-2">
+          <input id={`exp-${batchId}`} type="date" className="input" value={newExpiry} onChange={(e) => setNewExpiry(e.target.value)} />
+          {newExpiry && <button className="btn-ghost btn-sm whitespace-nowrap" onClick={() => setNewExpiry("")}>不設期限</button>}
+        </div>
         <div className="mt-3"><ErrorText>{error}</ErrorText></div>
       </Modal>
 

@@ -544,3 +544,129 @@ export function addShoppingItem(s: State, input: AddShoppingInput): AddShoppingR
     unit: unitLabel(s, ingredientId, existing.plannedUnitConversionId, existing.unitText),
   };
 }
+
+// ───────────────────────── 第二階段：手動調整、刪除食材、修改期限 ─────────────────────────
+
+/**
+ * 手動調整（盤點）：把「可用庫存」調成實際數量。
+ *   - 實際比帳面少 → 依先到期先扣的順序扣除可用批次
+ *   - 實際比帳面多 → 新增一個「盤點調整」批次（購買日 = 今天，期限可選填）
+ * 已過期批次不受影響，請到保存期限頁處理。
+ */
+export function adjustStock(
+  s: State,
+  input: { operationGroup: string; ingredientId: number; targetQuantity: number; note: string; expiryDate?: string | null; today?: string },
+) {
+  const today = input.today ?? todayFn();
+  if (!input.note?.trim()) throw new AppError("VALIDATION", "請填寫調整原因");
+  if (typeof input.targetQuantity !== "number" || !Number.isFinite(input.targetQuantity) || input.targetQuantity < 0) {
+    throw new AppError("VALIDATION", "實際數量不能小於 0");
+  }
+  if (input.expiryDate && !isValidDate(input.expiryDate)) throw new AppError("VALIDATION", "保存期限格式錯誤");
+  if (alreadyProcessed(s, input.operationGroup)) return { duplicate: true as const, change: 0 };
+  const ingredient = loadIngredient(s, input.ingredientId);
+  if (ingredient.trackingMode !== "quantity") throw new AppError("VALIDATION", "只記有無的食材請用「新增批次」或「標記用完」");
+
+  const active = activeBatches(s, ingredient.id);
+  const usable = sortFefo(active.filter((b) => isUsableBatch(b, today, "quantity")));
+  const available = round3(usable.reduce((sum, b) => sum + (b.remainingQuantity ?? 0), 0));
+  const target = round3(input.targetQuantity);
+  const diff = round3(target - available);
+  if (Math.abs(diff) <= EPS) throw new AppError("VALIDATION", "實際數量和目前可用庫存相同，不需要調整");
+  const totalBefore = bookTotal(active);
+  const note = input.note.trim();
+
+  if (diff < 0) {
+    let left = -diff;
+    const lines: { batchId: number; quantityChange: number; remainingBefore: number; remainingAfter: number }[] = [];
+    for (const b of usable) {
+      if (left <= EPS) break;
+      const before = b.remainingQuantity ?? 0;
+      const take = Math.min(left, before);
+      const after = round3(before - take);
+      b.remainingQuantity = after;
+      if (after <= EPS) b.status = "depleted";
+      lines.push({ batchId: b.id, quantityChange: -round3(take), remainingBefore: before, remainingAfter: after });
+      left = round3(left - take);
+    }
+    addTransaction(
+      s,
+      { ingredientId: ingredient.id, type: "adjustment", quantityChange: diff, totalBefore, totalAfter: round3(totalBefore + diff), operationGroup: input.operationGroup, note },
+      lines,
+    );
+  } else {
+    const batch: Batch = {
+      id: nextId(s, "batches"),
+      ingredientId: ingredient.id,
+      purchaseRecordId: null,
+      purchaseDate: today,
+      purchasedQuantity: diff,
+      remainingQuantity: diff,
+      expiryDate: input.expiryDate || null,
+      status: "active",
+      createdAt: now(),
+    };
+    s.batches.push(batch);
+    addTransaction(
+      s,
+      { ingredientId: ingredient.id, type: "adjustment", quantityChange: diff, totalBefore, totalAfter: round3(totalBefore + diff), operationGroup: input.operationGroup, note },
+      [{ batchId: batch.id, quantityChange: diff, remainingBefore: 0, remainingAfter: diff }],
+    );
+  }
+  return { duplicate: false as const, change: diff };
+}
+
+/**
+ * 刪除食材（軟刪除）：
+ *   - 還有庫存 → 先寫一筆「刪除食材」異動，把所有使用中批次歸零（標記為丟棄）
+ *   - 待購買／已劃掉的購物項目一併移除；已入庫的採買歷史保留
+ *   - 食譜仍保留這項食材，顯示為「已不在食材庫」
+ */
+export function deleteIngredient(s: State, input: { operationGroup: string; ingredientId: number }) {
+  if (alreadyProcessed(s, input.operationGroup)) return { duplicate: true as const };
+  const ingredient = loadIngredient(s, input.ingredientId);
+  const active = activeBatches(s, ingredient.id);
+  if (active.length) {
+    const isQty = ingredient.trackingMode === "quantity";
+    const totalBefore = isQty ? bookTotal(active) : null;
+    const lines = active.map((b) => ({
+      batchId: b.id,
+      quantityChange: b.remainingQuantity === null ? null : -b.remainingQuantity,
+      remainingBefore: b.remainingQuantity,
+      remainingAfter: b.remainingQuantity === null ? null : 0,
+    }));
+    for (const b of active) {
+      b.status = "discarded";
+      if (b.remainingQuantity !== null) b.remainingQuantity = 0;
+    }
+    addTransaction(
+      s,
+      { ingredientId: ingredient.id, type: "delete", quantityChange: isQty ? -totalBefore! : null, totalBefore, totalAfter: isQty ? 0 : null, operationGroup: input.operationGroup, note: "刪除食材" },
+      lines,
+    );
+  }
+  s.shoppingItems = s.shoppingItems.filter((x) => !(x.ingredientId === ingredient.id && x.status !== "purchased"));
+  ingredient.deletedAt = now();
+  ingredient.updatedAt = now();
+  return { duplicate: false as const, hadStock: active.length > 0 };
+}
+
+/** 修改保存期限（例如放進冷凍後延長）。數量不變，但留下一筆 0 數量的調整紀錄，保留修改軌跡。 */
+export function updateBatchExpiry(s: State, input: { operationGroup: string; batchId: number; expiryDate: string | null }) {
+  if (input.expiryDate !== null && !isValidDate(input.expiryDate)) throw new AppError("VALIDATION", "保存期限格式錯誤");
+  if (alreadyProcessed(s, input.operationGroup)) return { duplicate: true as const };
+  const target = loadActiveBatch(s, input.batchId);
+  const ingredient = loadIngredient(s, target.ingredientId);
+  if (target.expiryDate === input.expiryDate) throw new AppError("VALIDATION", "保存期限沒有變更");
+  const label = (d: string | null) => (d ? d.replaceAll("-", "/") : "未設定");
+  const note = `保存期限 ${label(target.expiryDate)} → ${label(input.expiryDate)}`;
+  const isQty = ingredient.trackingMode === "quantity";
+  const total = isQty ? bookTotal(activeBatches(s, ingredient.id)) : null;
+  target.expiryDate = input.expiryDate;
+  addTransaction(
+    s,
+    { ingredientId: ingredient.id, type: "adjustment", quantityChange: isQty ? 0 : null, totalBefore: total, totalAfter: total, operationGroup: input.operationGroup, note },
+    [{ batchId: target.id, quantityChange: isQty ? 0 : null, remainingBefore: target.remainingQuantity, remainingAfter: target.remainingQuantity }],
+  );
+  return { duplicate: false as const };
+}
