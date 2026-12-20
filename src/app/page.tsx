@@ -16,11 +16,11 @@ export default function HomePage() {
 
   return (
     <div className="pt-4 lg:pt-8">
-      <h1 className="mb-4 text-2xl font-bold lg:mb-6 lg:text-3xl"><span className="lg:hidden">廚房管家</span><span className="hidden lg:inline">首頁</span></h1>
+      <h1 className="mb-4 text-2xl font-bold lg:mb-6 lg:text-3xl"><span className="lg:hidden">小小廚助</span><span className="hidden lg:inline">首頁</span></h1>
 
       {s.ingredients.length === 0 && s.recipes.length === 0 && (
         <section className="card mb-4 border-brand-100 bg-brand-50/60 lg:mb-6 lg:p-6">
-          <h2 className="mb-1 text-lg font-bold">歡迎使用廚房管家 👋</h2>
+          <h2 className="mb-1 text-lg font-bold">歡迎使用小小廚助 👋</h2>
           <p className="mb-3 text-sm text-stone-600">資料會存在這個瀏覽器裡。可以先新增家裡的食材，或載入示範資料試用看看。</p>
           <div className="flex flex-wrap gap-2">
             <Link href="/inventory/new" className="btn-primary">＋ 新增第一項食材</Link>
