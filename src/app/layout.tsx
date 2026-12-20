@@ -9,7 +9,7 @@ import { StoreGate } from "@/local/useStore";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "廚房管家",
+  title: "小小廚助",
   description: "食譜與食材管理系統",
 };
 
