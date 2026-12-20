@@ -16,7 +16,7 @@ export function Sidebar() {
           <rect x="10" y="30" width="44" height="5" rx="2.5" fill="#fff" />
           <path d="M24 24c0-4 4-4 4-8M32 24c0-4 4-4 4-8M40 24c0-4 4-4 4-8" stroke="#e0ece2" strokeWidth="3" strokeLinecap="round" fill="none" />
         </svg>
-        <span className="text-lg font-bold">廚房管家</span>
+        <span className="text-lg font-bold">小小廚助</span>
       </Link>
       <nav className="flex-1 px-3" aria-label="主選單">
         <ul className="space-y-1">
