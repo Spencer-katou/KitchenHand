@@ -31,7 +31,7 @@ npm run dev          # 開發模式 http://localhost:3000
 
 專案已附上自動部署設定（`.github/workflows/deploy.yml`），推送到 `main` 分支就會自動建置並上線。
 
-1. 在 GitHub 建立一個新的儲存庫（例如 `kitchen-manager`）。
+1. 在 GitHub 建立一個新的儲存庫。
 2. 把這個資料夾推上去：
    ```bash
    git init
